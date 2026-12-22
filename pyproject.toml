@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kleene"
+version = "0.1.0"
+description = "Three-valued runtime verifier (PASS / FAIL / UNKNOWN) for AI agent tool calls and context consistency"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = []
+
+[project.scripts]
+kleene = "kleene.cli:main"
+
+[project.optional-dependencies]
+langgraph = [
+    "langgraph>=1.2,<2",
+    "langchain-core>=1.0,<2",
+]
+dev = [
+    "pytest>=9,<10",
+    "ruff>=0.14,<1",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["kleene"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
