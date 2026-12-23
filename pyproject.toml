@@ -9,7 +9,13 @@ description = "Three-valued runtime verifier (PASS / FAIL / UNKNOWN) for AI agen
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
+license-files = ["LICENSE"]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/LingYi-Liang/kleene"
+Repository = "https://github.com/LingYi-Liang/kleene"
+Issues = "https://github.com/LingYi-Liang/kleene/issues"
 
 [project.scripts]
 kleene = "kleene.cli:main"
