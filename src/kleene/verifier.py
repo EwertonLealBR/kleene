@@ -141,11 +141,38 @@ class KleeneVerifier:
         ordered_reqs = sorted(bundle.model_physical, key=lambda r: (r.logical_call, r.attempt))
 
         for req in ordered_reqs:
-            bindings = self._extract_request_pairs(req.messages)
+            bindings, unmatched_results = self._extract_request_pairs(req.messages)
             req_signature: list[tuple[int, int, str, str, str]] = []
+
+            for result in unmatched_results:
+                findings.append(
+                    Finding(
+                        code="UNMATCHED_TOOL_RESULT",
+                        severity="UNKNOWN",
+                        message=f"No available AI call matches the tool result at msg[{result.index}].",
+                        details={
+                            "logical_call": req.logical_call,
+                            "attempt": req.attempt,
+                            "tool_msg_index": result.index,
+                        },
+                    )
+                )
 
             for ai_idx, ai_call, tool_msg in bindings:
                 if tool_msg is None:
+                    findings.append(
+                        Finding(
+                            code="UNMATCHED_TOOL_CALL",
+                            severity="UNKNOWN",
+                            message=f"No matching tool result for call {ai_call.position} at msg[{ai_idx}].",
+                            details={
+                                "logical_call": req.logical_call,
+                                "attempt": req.attempt,
+                                "ai_msg_index": ai_idx,
+                                "call_position": ai_call.position,
+                            },
+                        )
+                    )
                     continue
                 req_signature.append(
                     (ai_idx, ai_call.position, ai_call.tool_call_id, ai_call.args_sha256, tool_msg.content_sha256)
@@ -262,7 +289,7 @@ class KleeneVerifier:
         has_compaction_gap = any(g.code == "COMPACTION_UNSUPPORTED" for g in bundle.coverage_gaps)
         if not has_compaction_gap:
             latest_req = ordered_reqs[-1]
-            latest_pairs = self._extract_request_pairs(latest_req.messages)
+            latest_pairs, _ = self._extract_request_pairs(latest_req.messages)
             delivered_pairs = [
                 (
                     ai_call.tool_call_id,
@@ -309,8 +336,9 @@ class KleeneVerifier:
     @staticmethod
     def _extract_request_pairs(
         messages: tuple[ObservedMessage, ...],
-    ) -> list[tuple[int, ObservedToolCall, ObservedMessage | None]]:
+    ) -> tuple[list[tuple[int, ObservedToolCall, ObservedMessage | None]], list[ObservedMessage]]:
         result: list[tuple[int, ObservedToolCall, ObservedMessage | None]] = []
+        unmatched: list[ObservedMessage] = []
         i = 0
         n = len(messages)
         while i < n:
@@ -330,10 +358,13 @@ class KleeneVerifier:
                             used.add(k)
                             break
                     result.append((msg.index, call, matched_tm))
+                unmatched.extend(tm for k, tm in enumerate(following_tools) if k not in used)
                 i = j
             else:
+                if msg.role == "tool":
+                    unmatched.append(msg)
                 i += 1
-        return result
+        return result, unmatched
 
     @staticmethod
     def _stats(bundle: EvidenceBundle) -> dict[str, int]:
