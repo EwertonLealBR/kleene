@@ -199,3 +199,47 @@ def test_unknown_when_observer_stage_or_counterpart_missing() -> None:
     r2 = KleeneVerifier().verify(incomplete_pair)
     assert r2.verdict is Verdict.UNKNOWN
     assert "INCOMPLETE_TOOL_OBSERVATION" in {f.code for f in r2.findings}
+
+
+def test_unmatched_tool_message_cannot_hide_in_a_complete_request() -> None:
+    bundle = _base_bundle()
+    args = canonical_json_sha256({})
+    out = content_sha256("ok")
+    bundle.tool_raw.append(ToolRawRecord("r", "agent", 1, "a", "read", args, out))
+    bundle.tool_visible.append(ToolVisibleRecord("r", "agent", 1, "a", "read", out))
+    ai = ObservedMessage(0, "ai", content_sha256(""), tool_calls=(ObservedToolCall(0, "a", "read", args),))
+    result = ObservedMessage(1, "tool", out, tool_call_id="a", tool_name="read")
+
+    for extra_id in ("a", "other"):
+        extra = ObservedMessage(2, "tool", out, tool_call_id=extra_id, tool_name="read")
+        bundle.model_physical[:] = [ModelPhysicalRecord("r", "agent", 1, 1, (ai, result, extra))]
+        report = KleeneVerifier().verify(bundle)
+        assert report.verdict is Verdict.UNKNOWN
+        assert [f.code for f in report.findings] == ["UNMATCHED_TOOL_RESULT"]
+        assert report.findings[0].details["tool_msg_index"] == 2
+
+
+def test_standalone_tool_result_is_unknown() -> None:
+    bundle = _base_bundle()
+    result = ObservedMessage(0, "tool", content_sha256("ok"), tool_call_id="a", tool_name="read")
+    bundle.model_physical.append(ModelPhysicalRecord("r", "agent", 1, 1, (result,)))
+    report = KleeneVerifier().verify(bundle)
+    assert report.verdict is Verdict.UNKNOWN
+    assert [f.code for f in report.findings] == ["UNMATCHED_TOOL_RESULT"]
+
+
+def test_unanswered_call_is_unknown_unless_missing_delivery_is_proven() -> None:
+    bundle = _base_bundle()
+    args = canonical_json_sha256({})
+    ai = ObservedMessage(0, "ai", content_sha256(""), tool_calls=(ObservedToolCall(0, "a", "read", args),))
+    bundle.model_physical.append(ModelPhysicalRecord("r", "agent", 1, 1, (ai,)))
+    report = KleeneVerifier().verify(bundle)
+    assert report.verdict is Verdict.UNKNOWN
+    assert [f.code for f in report.findings] == ["UNMATCHED_TOOL_CALL"]
+
+    out = content_sha256("ok")
+    bundle.tool_raw.append(ToolRawRecord("r", "agent", 1, "a", "read", args, out))
+    bundle.tool_visible.append(ToolVisibleRecord("r", "agent", 1, "a", "read", out))
+    report = KleeneVerifier().verify(bundle)
+    assert report.verdict is Verdict.FAIL
+    assert "EXECUTED_RESULT_MISSING_FROM_MODEL_REQUEST" in {f.code for f in report.findings}
